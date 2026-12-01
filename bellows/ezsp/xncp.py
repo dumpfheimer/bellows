@@ -5,9 +5,8 @@ from collections.abc import Callable
 import dataclasses
 import logging
 
-import zigpy.types as t
-
 from bellows.types import EmberApsFrame, EzspMfgTokenId, RouteRecordStatus, sl_Status
+import zigpy.types as t
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,6 +48,11 @@ class XncpCommandId(t.enum16):
     SEND_UNICAST_REQ = 0x0009
     SET_LED_STATE_REQ = 0x0F00
 
+    # Fork-specific commands start at 0x0F00 to stay clear of upstream's numbering
+    SET_RETURN_HOP_REQ = 0x0F01
+    GET_RETURN_HOP_REQ = 0x0F02
+    SEND_ROUTE_ERROR_REQ = 0x0F03
+
     GET_SUPPORTED_FEATURES_RSP = GET_SUPPORTED_FEATURES_REQ | 0x8000
     SET_SOURCE_ROUTE_RSP = SET_SOURCE_ROUTE_REQ | 0x8000
     GET_MFG_TOKEN_OVERRIDE_RSP = GET_MFG_TOKEN_OVERRIDE_REQ | 0x8000
@@ -60,6 +64,9 @@ class XncpCommandId(t.enum16):
     GET_TX_POWER_INFO_RSP = GET_TX_POWER_INFO_REQ | 0x8000
     SEND_UNICAST_RSP = SEND_UNICAST_REQ | 0x8000
     SET_LED_STATE_RSP = SET_LED_STATE_REQ | 0x8000
+    SET_RETURN_HOP_RSP = SET_RETURN_HOP_REQ | 0x8000
+    GET_RETURN_HOP_RSP = GET_RETURN_HOP_REQ | 0x8000
+    SEND_ROUTE_ERROR_RSP = SEND_ROUTE_ERROR_REQ | 0x8000
 
     UNKNOWN = 0xFFFF
 
@@ -154,6 +161,11 @@ class FirmwareFeatures(t.bitmap32):
     # A unicast can be sent, its source route and extended timeout applied, in a
     # single command
     COMBINED_SEND = 1 << 8
+
+    # Fork-specific (bits from 24 up). Route requests from a given device can be
+    # restricted to the copies transmitted by one chosen neighbour, which decides
+    # the last hop of the route that device gets back to the coordinator
+    RETURN_HOP_FILTER = 1 << 24
 
     # The firmware exposes adapter LED control
     LED_CONTROL = 1 << 31
@@ -314,6 +326,46 @@ class SetLedStateReq(XncpCommandPayload):
 
 @register_command(XncpCommandId.SET_LED_STATE_RSP)
 class SetLedStateRsp(XncpCommandPayload):
+    pass
+
+
+# Removes a return hop filter when passed as the hop
+RETURN_HOP_NONE = t.NWK(0xFFFF)
+
+
+@register_command(XncpCommandId.SET_RETURN_HOP_REQ)
+class SetReturnHopReq(XncpCommandPayload):
+    originator: t.NWK
+    hop: t.NWK
+
+
+@register_command(XncpCommandId.SET_RETURN_HOP_RSP)
+class SetReturnHopRsp(XncpCommandPayload):
+    pass
+
+
+@register_command(XncpCommandId.GET_RETURN_HOP_REQ)
+class GetReturnHopReq(XncpCommandPayload):
+    originator: t.NWK
+
+
+@register_command(XncpCommandId.GET_RETURN_HOP_RSP)
+class GetReturnHopRsp(XncpCommandPayload):
+    hop: t.NWK
+    accepted: t.uint16_t
+    dropped: t.uint16_t
+    last_dropped_hop: t.NWK
+
+
+@register_command(XncpCommandId.SEND_ROUTE_ERROR_REQ)
+class SendRouteErrorReq(XncpCommandPayload):
+    destination: t.NWK
+    target: t.NWK
+    error_code: t.uint8_t
+
+
+@register_command(XncpCommandId.SEND_ROUTE_ERROR_RSP)
+class SendRouteErrorRsp(XncpCommandPayload):
     pass
 
 

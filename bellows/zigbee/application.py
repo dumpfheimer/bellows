@@ -11,27 +11,18 @@ import logging
 import os
 import statistics
 
-import zigpy.application
-import zigpy.config
-import zigpy.device
-import zigpy.endpoint
-from zigpy.exceptions import (
-    CannotWriteNetworkSettings,
-    DestructiveWriteNetworkSettings,
-    NetworkNotFormed,
-)
-import zigpy.state
-import zigpy.types
-import zigpy.util
-import zigpy.zdo.types as zdo_t
-import zigpy.zgp.types as zgp_t
-
 import bellows
 from bellows.config import (
     CONF_BELLOWS_CONFIG,
     CONF_EZSP_CONFIG,
     CONF_EZSP_POLICIES,
     CONF_MANUAL_SOURCE_ROUTING,
+    CONF_MTOR_DELIVERY_FAILURE_THRESHOLD,
+    CONF_MTOR_MAX_INTERVAL,
+    CONF_MTOR_MIN_INTERVAL,
+    CONF_MTOR_ROUTE_ERROR_THRESHOLD,
+    CONF_RETURN_HOPS,
+    CONF_RETURN_HOPS_PROVOKE,
     CONF_USE_THREAD,
     CONFIG_SCHEMA,
 )
@@ -50,6 +41,20 @@ import bellows.types as t
 from bellows.zigbee import repairs
 from bellows.zigbee.device import EZSPEndpoint, EZSPGroupEndpoint
 import bellows.zigbee.util as util
+import zigpy.application
+import zigpy.config
+import zigpy.device
+import zigpy.endpoint
+from zigpy.exceptions import (
+    CannotWriteNetworkSettings,
+    DestructiveWriteNetworkSettings,
+    NetworkNotFormed,
+)
+import zigpy.state
+import zigpy.types
+import zigpy.util
+import zigpy.zdo.types as zdo_t
+import zigpy.zgp.types as zgp_t
 
 MESSAGE_SEND_TIMEOUT_MAINS = 3
 MESSAGE_SEND_TIMEOUT_BATTERY = 8
@@ -291,6 +296,85 @@ class ControllerApplication(zigpy.application.ControllerApplication):
 
         return True
 
+    async def _apply_return_hops(self) -> None:
+        """Install the configured return hop filters (experimental).
+
+        For each configured device the NCP then only hears the device's route
+        requests through the chosen neighbour, so the route the device gets
+        back to the coordinator ends with that hop.
+        """
+        ezsp = self._ezsp
+        return_hops = self.config[CONF_BELLOWS_CONFIG][CONF_RETURN_HOPS]
+
+        if FirmwareFeatures.RETURN_HOP_FILTER not in ezsp._xncp_features:
+            LOGGER.warning(
+                "Return hops are configured but the firmware has no return hop filter"
+            )
+            return
+
+        for originator, hop in return_hops.items():
+            await ezsp.xncp_set_return_hop(t.NWK(originator), t.NWK(hop))
+            LOGGER.info(
+                "Route requests from 0x%04X are only accepted via 0x%04X",
+                originator,
+                hop,
+            )
+
+        self.create_task(self._watch_return_hops(), "watch_return_hops")
+
+    async def _watch_return_hops(
+        self, *, provoke_delay: float = 90.0, period: float = 60.0
+    ) -> None:
+        """Log what the return hop filters did; optionally provoke a search."""
+        ezsp = self._ezsp
+        bellows_config = self.config[CONF_BELLOWS_CONFIG]
+        return_hops = bellows_config[CONF_RETURN_HOPS]
+
+        if bellows_config[CONF_RETURN_HOPS_PROVOKE]:
+            await asyncio.sleep(provoke_delay)
+
+            for originator in return_hops:
+                # "No route available" for the coordinator: a device told so
+                # drops its route and searches again when it next has to send
+                LOGGER.info(
+                    "Telling 0x%04X that its route to the coordinator failed",
+                    originator,
+                )
+                await ezsp.xncp_send_route_error(
+                    destination=t.NWK(originator),
+                    target=t.NWK(0x0000),
+                    error_code=0x00,
+                )
+
+        last: dict[int, tuple[int, int]] = {}
+
+        while True:
+            for originator in return_hops:
+                try:
+                    rsp = await ezsp.xncp_get_return_hop(t.NWK(originator))
+                except Exception:  # noqa: BLE001
+                    LOGGER.debug(
+                        "Could not read the return hop filter for 0x%04X",
+                        originator,
+                        exc_info=True,
+                    )
+                    continue
+
+                counts = (int(rsp.accepted), int(rsp.dropped))
+                if counts != last.get(originator):
+                    last[originator] = counts
+                    LOGGER.debug(
+                        "Return hop filter for 0x%04X via %s: %d route request"
+                        " copies accepted, %d dropped (last dropped came via %s)",
+                        originator,
+                        rsp.hop,
+                        rsp.accepted,
+                        rsp.dropped,
+                        rsp.last_dropped_hop,
+                    )
+
+            await asyncio.sleep(period)
+
     async def start_network(self):
         ezsp = self._ezsp
 
@@ -300,10 +384,19 @@ class ControllerApplication(zigpy.application.ControllerApplication):
             await self._reset()
             await self._ensure_network_running()
 
-        if self.config[zigpy.config.CONF_SOURCE_ROUTING]:
-            await ezsp.set_source_routing(enabled=True)
-        else:
-            await ezsp.set_source_routing(enabled=False)
+        bellows_config = self.config[CONF_BELLOWS_CONFIG]
+        await ezsp.set_source_routing(
+            enabled=bool(self.config[zigpy.config.CONF_SOURCE_ROUTING]),
+            mtor_min_interval=bellows_config[CONF_MTOR_MIN_INTERVAL],
+            mtor_max_interval=bellows_config[CONF_MTOR_MAX_INTERVAL],
+            mtor_route_error_threshold=bellows_config[CONF_MTOR_ROUTE_ERROR_THRESHOLD],
+            mtor_delivery_failure_threshold=bellows_config[
+                CONF_MTOR_DELIVERY_FAILURE_THRESHOLD
+            ],
+        )
+
+        if bellows_config[CONF_RETURN_HOPS]:
+            await self._apply_return_hops()
 
         await ezsp._protocol.update_policies(self.config[CONF_EZSP_POLICIES])
         await self.load_network_info(load_devices=False)

@@ -368,3 +368,44 @@ async def test_xncp_set_led_state(ezsp_f: EZSP) -> None:
             ).serialize()
         )
     ]
+
+
+async def test_xncp_return_hop_commands(ezsp_f: EZSP) -> None:
+    """The return hop filter commands use the byte layout the firmware parses."""
+    ezsp_f._mock_commands["customFrame"] = customFrame = AsyncMock(
+        return_value=[
+            t.EmberStatus.SUCCESS,
+            xncp.XncpCommand.from_payload(xncp.SetReturnHopRsp()).serialize(),
+        ]
+    )
+
+    await ezsp_f.xncp_set_return_hop(t.NWK(0x0536), t.NWK(0x12DB))
+    await ezsp_f.xncp_set_return_hop(t.NWK(0x0536), None)
+    assert [c.args[0] for c in customFrame.mock_calls] == [
+        # command id, status, originator, hop (all little endian)
+        bytes.fromhex("010f 00 3605 db12"),
+        bytes.fromhex("010f 00 3605 ffff"),
+    ]
+
+    # hop, accepted, dropped, last dropped hop: as written by the firmware
+    customFrame.return_value = [
+        t.EmberStatus.SUCCESS,
+        bytes.fromhex("028f 00 db12 0100 0200 e03f"),
+    ]
+    rsp = await ezsp_f.xncp_get_return_hop(t.NWK(0x0536))
+    assert (rsp.hop, rsp.accepted, rsp.dropped, rsp.last_dropped_hop) == (
+        0x12DB,
+        1,
+        2,
+        0x3FE0,
+    )
+
+    customFrame.reset_mock()
+    customFrame.return_value = [
+        t.EmberStatus.SUCCESS,
+        xncp.XncpCommand.from_payload(xncp.SendRouteErrorRsp()).serialize(),
+    ]
+    await ezsp_f.xncp_send_route_error(
+        destination=t.NWK(0x0536), target=t.NWK(0x0000), error_code=0x00
+    )
+    assert customFrame.mock_calls == [call(bytes.fromhex("030f 00 3605 0000 00"))]
