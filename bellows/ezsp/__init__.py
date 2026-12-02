@@ -611,15 +611,29 @@ class EZSP:
             except Exception as e:
                 LOGGER.exception("Exception running handler", exc_info=e)
 
-    async def set_source_routing(self, enabled: bool) -> None:
-        """Enable source routing on NCP."""
+    async def set_source_routing(
+        self,
+        enabled: bool,
+        *,
+        mtor_min_interval: int = MTOR_MIN_INTERVAL,
+        mtor_max_interval: int = MTOR_MAX_INTERVAL,
+        mtor_route_error_threshold: int = MTOR_ROUTE_ERROR_THRESHOLD,
+        mtor_delivery_failure_threshold: int = MTOR_DELIVERY_FAIL_THRESHOLD,
+    ) -> None:
+        """Enable source routing on NCP.
+
+        The four `mtor_*` values control when the NCP broadcasts a many-to-one
+        route request on its own: at least every `mtor_max_interval` seconds,
+        and early (but not within `mtor_min_interval`) after that many route
+        errors or failed deliveries.
+        """
         res = await self.setConcentrator(
             on=True,
             concentratorType=t.EmberConcentratorType.HIGH_RAM_CONCENTRATOR,
-            minTime=MTOR_MIN_INTERVAL,
-            maxTime=MTOR_MAX_INTERVAL,
-            routeErrorThreshold=MTOR_ROUTE_ERROR_THRESHOLD,
-            deliveryFailureThreshold=MTOR_DELIVERY_FAIL_THRESHOLD,
+            minTime=mtor_min_interval,
+            maxTime=mtor_max_interval,
+            routeErrorThreshold=mtor_route_error_threshold,
+            deliveryFailureThreshold=mtor_delivery_failure_threshold,
             maxHops=0,
         )
         LOGGER.debug("Set concentrator type: %s", res)
@@ -961,6 +975,34 @@ class EZSP:
                 next_hop=next_hop,
                 status=status,
                 cost=cost,
+            )
+        )
+
+    async def xncp_set_return_hop(self, originator: t.NWK, hop: t.NWK | None) -> None:
+        """Only hear route requests from `originator` that `hop` transmitted.
+
+        `hop == originator` accepts only the copy heard from the device itself
+        (a direct return route); `None` removes the filter.
+        """
+        await self.send_xncp_frame(
+            xncp.SetReturnHopReq(
+                originator=originator,
+                hop=xncp.RETURN_HOP_NONE if hop is None else hop,
+            )
+        )
+
+    async def xncp_get_return_hop(self, originator: t.NWK) -> xncp.GetReturnHopRsp:
+        """Read a return hop filter and its accepted/dropped counters."""
+        return await self.send_xncp_frame(xncp.GetReturnHopReq(originator=originator))
+
+    async def xncp_send_route_error(
+        self, destination: t.NWK, target: t.NWK, error_code: int
+    ) -> None:
+        """Send a NWK network status ("route error") command to `destination`
+        about its route to `target`."""
+        await self.send_xncp_frame(
+            xncp.SendRouteErrorReq(
+                destination=destination, target=target, error_code=error_code
             )
         )
 

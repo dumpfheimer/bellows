@@ -21,6 +21,22 @@ from zigpy.config import (  # noqa: F401 pylint: disable=unused-import
 CONF_BELLOWS_CONFIG = "bellows_config"
 CONF_MANUAL_SOURCE_ROUTING = "manual_source_routing"
 
+# When the NCP broadcasts a many-to-one route request by itself (see
+# `EZSP.set_source_routing`)
+CONF_MTOR_MIN_INTERVAL = "mtor_min_interval"
+CONF_MTOR_MAX_INTERVAL = "mtor_max_interval"
+CONF_MTOR_ROUTE_ERROR_THRESHOLD = "mtor_route_error_threshold"
+CONF_MTOR_DELIVERY_FAILURE_THRESHOLD = "mtor_delivery_failure_threshold"
+
+# Experimental, needs firmware with the RETURN_HOP_FILTER feature. Maps a
+# device's network address to the neighbour its route requests are accepted
+# through (the device's own address: directly). The device then gets its route
+# back to the coordinator over that last hop the next time it searches for one.
+CONF_RETURN_HOPS = "return_hops"
+# Send each of those devices a route error for the coordinator once after
+# startup, to make it search for a new route
+CONF_RETURN_HOPS_PROVOKE = "return_hops_provoke"
+
 CONF_USE_THREAD = "use_thread"
 CONF_EZSP_CONFIG = "ezsp_config"
 CONF_EZSP_POLICIES = "ezsp_policies"
@@ -38,6 +54,26 @@ CONFIG_SCHEMA = CONFIG_SCHEMA.extend(
         vol.Optional(CONF_BELLOWS_CONFIG, default={}): vol.Schema(
             {
                 vol.Optional(CONF_MANUAL_SOURCE_ROUTING, default=True): bool,
+                vol.Optional(CONF_MTOR_MIN_INTERVAL, default=10): vol.All(
+                    int, vol.Range(min=1, max=65535)
+                ),
+                vol.Optional(CONF_MTOR_MAX_INTERVAL, default=120): vol.All(
+                    int, vol.Range(min=1, max=65535)
+                ),
+                vol.Optional(CONF_MTOR_ROUTE_ERROR_THRESHOLD, default=3): vol.All(
+                    int, vol.Range(min=0, max=255)
+                ),
+                vol.Optional(
+                    CONF_MTOR_DELIVERY_FAILURE_THRESHOLD, default=1
+                ): vol.All(int, vol.Range(min=0, max=255)),
+                vol.Optional(CONF_RETURN_HOPS, default={}): vol.Schema(
+                    {
+                        vol.All(int, vol.Range(min=0, max=0xFFF7)): vol.All(
+                            int, vol.Range(min=0, max=0xFFF7)
+                        )
+                    }
+                ),
+                vol.Optional(CONF_RETURN_HOPS_PROVOKE, default=False): bool,
             }
         ),
     }
