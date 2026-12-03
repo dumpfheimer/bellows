@@ -53,6 +53,8 @@ class XncpCommandId(t.enum16):
     SET_RETURN_HOP_REQ = 0x0F01
     GET_RETURN_HOP_REQ = 0x0F02
     SEND_ROUTE_ERROR_REQ = 0x0F03
+    SET_DENIED_HOP_REQ = 0x0F04
+    GET_DENIED_HOP_REQ = 0x0F05
 
     GET_SUPPORTED_FEATURES_RSP = GET_SUPPORTED_FEATURES_REQ | 0x8000
     SET_SOURCE_ROUTE_RSP = SET_SOURCE_ROUTE_REQ | 0x8000
@@ -68,6 +70,8 @@ class XncpCommandId(t.enum16):
     SET_RETURN_HOP_RSP = SET_RETURN_HOP_REQ | 0x8000
     GET_RETURN_HOP_RSP = GET_RETURN_HOP_REQ | 0x8000
     SEND_ROUTE_ERROR_RSP = SEND_ROUTE_ERROR_REQ | 0x8000
+    SET_DENIED_HOP_RSP = SET_DENIED_HOP_REQ | 0x8000
+    GET_DENIED_HOP_RSP = GET_DENIED_HOP_REQ | 0x8000
 
     UNKNOWN = 0xFFFF
 
@@ -167,6 +171,10 @@ class FirmwareFeatures(t.bitmap32):
     # restricted to the copies transmitted by one chosen neighbour, which decides
     # the last hop of the route that device gets back to the coordinator
     RETURN_HOP_FILTER = 1 << 24
+
+    # Fork-specific. Route request copies transmitted by listed routers are not
+    # heard at all, so no device gets a route back that ends with one of them
+    DENIED_RETURN_HOPS = 1 << 25
 
     # The firmware exposes adapter LED control
     LED_CONTROL = 1 << 31
@@ -368,6 +376,27 @@ class SendRouteErrorReq(XncpCommandPayload):
 @register_command(XncpCommandId.SEND_ROUTE_ERROR_RSP)
 class SendRouteErrorRsp(XncpCommandPayload):
     pass
+
+
+@register_command(XncpCommandId.SET_DENIED_HOP_REQ)
+class SetDeniedHopReq(XncpCommandPayload):
+    hop: t.NWK
+    denied: t.uint8_t
+
+
+@register_command(XncpCommandId.SET_DENIED_HOP_RSP)
+class SetDeniedHopRsp(XncpCommandPayload):
+    pass
+
+
+@register_command(XncpCommandId.GET_DENIED_HOP_REQ)
+class GetDeniedHopReq(XncpCommandPayload):
+    hop: t.NWK
+
+
+@register_command(XncpCommandId.GET_DENIED_HOP_RSP)
+class GetDeniedHopRsp(XncpCommandPayload):
+    dropped: t.uint16_t
 
 
 @register_command(XncpCommandId.UNKNOWN)

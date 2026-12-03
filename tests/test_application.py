@@ -3828,3 +3828,56 @@ async def test_send_gpdf_other_channel(app: ControllerApplication) -> None:
 def test_gpdf_sent_without_pending(app: ControllerApplication) -> None:
     """A GPDF sent after it was given up on is ignored."""
     app.ezsp_callback_handler("dGpSentHandler", [t.EmberStatus.SUCCESS, 0])
+
+
+async def test_return_hop_blacklist_follows_the_network_address(app, caplog):
+    """Blacklisted routers are named by IEEE; the radio is told their NWK."""
+    app._ezsp._xncp_features |= FirmwareFeatures.DENIED_RETURN_HOPS
+    app._ezsp.xncp_set_denied_hop = AsyncMock()
+
+    router_ieee = t.EUI64.convert("00:0d:6f:ff:fe:11:22:33")
+    unknown_ieee = t.EUI64.convert("00:0d:6f:ff:fe:44:55:66")
+    router = app.add_device(router_ieee, 0x7F1C)
+
+    await app.set_return_hop_denied(router_ieee, True)
+    await app.set_return_hop_denied(unknown_ieee, True)
+    assert app._ezsp.xncp_set_denied_hop.mock_calls == [call(0x7F1C, True)]
+    assert "is not a known device" in caplog.text
+
+    # Nothing to do while nothing changes
+    await app._sync_denied_return_hops()
+    assert len(app._ezsp.xncp_set_denied_hop.mock_calls) == 1
+
+    # The router gets a new network address
+    router.nwk = 0x1234
+    await app._sync_denied_return_hops()
+    assert app._ezsp.xncp_set_denied_hop.mock_calls[1:] == [
+        call(0x7F1C, False),
+        call(0x1234, True),
+    ]
+
+    await app.set_return_hop_denied(router_ieee, False)
+    assert app._ezsp.xncp_set_denied_hop.mock_calls[3:] == [call(0x1234, False)]
+    assert app._denied_return_hops == {}
+
+
+async def test_return_hop_blacklist_needs_firmware_support(app, caplog):
+    app._ezsp.xncp_set_denied_hop = AsyncMock()
+    ieee = t.EUI64.convert("00:0d:6f:ff:fe:11:22:33")
+    app.add_device(ieee, 0x7F1C)
+
+    await app.set_return_hop_denied(ieee, True)
+    assert app._ezsp.xncp_set_denied_hop.mock_calls == []
+    assert "firmware cannot deny return hops" in caplog.text
+
+
+def test_return_hop_blacklist_config():
+    cfg = config.CONFIG_SCHEMA(
+        {
+            "device": {"path": "/dev/null"},
+            "bellows_config": {"return_hop_blacklist": ["00:0d:6f:ff:fe:11:22:33"]},
+        }
+    )
+    assert cfg["bellows_config"]["return_hop_blacklist"] == [
+        t.EUI64.convert("00:0d:6f:ff:fe:11:22:33")
+    ]

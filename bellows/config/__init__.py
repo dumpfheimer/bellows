@@ -17,6 +17,7 @@ from zigpy.config import (  # noqa: F401 pylint: disable=unused-import
     CONFIG_SCHEMA,
     cv_boolean,
 )
+from zigpy.config.validators import cv_eui64
 
 CONF_BELLOWS_CONFIG = "bellows_config"
 CONF_MANUAL_SOURCE_ROUTING = "manual_source_routing"
@@ -36,6 +37,11 @@ CONF_RETURN_HOPS = "return_hops"
 # Send each of those devices a route error for the coordinator once after
 # startup, to make it search for a new route
 CONF_RETURN_HOPS_PROVOKE = "return_hops_provoke"
+# Experimental, needs firmware with the DENIED_RETURN_HOPS feature. A list of
+# routers (by IEEE address, network addresses can change) that are never
+# accepted as the last hop of a route back to the coordinator: routers that are
+# switched off at times or have a poor link. They stay reachable themselves.
+CONF_RETURN_HOP_BLACKLIST = "return_hop_blacklist"
 
 CONF_USE_THREAD = "use_thread"
 CONF_EZSP_CONFIG = "ezsp_config"
@@ -74,6 +80,7 @@ CONFIG_SCHEMA = CONFIG_SCHEMA.extend(
                     }
                 ),
                 vol.Optional(CONF_RETURN_HOPS_PROVOKE, default=False): bool,
+                vol.Optional(CONF_RETURN_HOP_BLACKLIST, default=[]): [cv_eui64],
             }
         ),
     }

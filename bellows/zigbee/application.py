@@ -36,6 +36,7 @@ from bellows.config import (
     CONF_MTOR_MAX_INTERVAL,
     CONF_MTOR_MIN_INTERVAL,
     CONF_MTOR_ROUTE_ERROR_THRESHOLD,
+    CONF_RETURN_HOP_BLACKLIST,
     CONF_RETURN_HOPS,
     CONF_RETURN_HOPS_PROVOKE,
     CONF_USE_THREAD,
@@ -180,6 +181,14 @@ class ControllerApplication(zigpy.application.ControllerApplication):
         self._gpdf_lock = asyncio.Lock()
         self._gpdf_sent: asyncio.Future[None] | None = None
 
+        # Routers not accepted as the last hop of return routes: what is asked
+        # for (by IEEE address) and what the radio currently has (see
+        # _sync_denied_return_hops)
+        self._return_hop_blacklist: set[t.EUI64] = set()
+        self._denied_return_hops: dict[t.EUI64, t.NWK] = {}
+        self._return_hop_unknown: set[t.EUI64] = set()
+        self._return_hop_blacklist_warned = False
+
     @property
     def controller_event(self):
         """Return asyncio.Event for controller app."""
@@ -321,7 +330,60 @@ class ControllerApplication(zigpy.application.ControllerApplication):
                 hop,
             )
 
-        self.create_task(self._watch_return_hops(), "watch_return_hops")
+    async def set_return_hop_denied(self, ieee: t.EUI64, denied: bool) -> None:
+        """Stop (or resume) accepting a router as the last hop of return routes.
+
+        Can be called at any time. The router is named by its IEEE address; the
+        network address the radio filters on is looked up and followed when it
+        changes.
+        """
+        if denied:
+            self._return_hop_blacklist.add(ieee)
+        else:
+            self._return_hop_blacklist.discard(ieee)
+
+        await self._sync_denied_return_hops()
+
+    async def _sync_denied_return_hops(self) -> None:
+        """Make the radio's denied hop list match the blacklist."""
+        ezsp = self._ezsp
+
+        if FirmwareFeatures.DENIED_RETURN_HOPS not in ezsp._xncp_features:
+            if self._return_hop_blacklist and not self._return_hop_blacklist_warned:
+                self._return_hop_blacklist_warned = True
+                LOGGER.warning(
+                    "A return hop blacklist is set but the firmware cannot deny"
+                    " return hops"
+                )
+            return
+
+        wanted: dict[t.EUI64, t.NWK] = {}
+
+        for ieee in self._return_hop_blacklist:
+            device = self.devices.get(ieee)
+
+            if device is None:
+                if ieee not in self._return_hop_unknown:
+                    self._return_hop_unknown.add(ieee)
+                    LOGGER.warning(
+                        "Blacklisted return hop %s is not a known device", ieee
+                    )
+                continue
+
+            self._return_hop_unknown.discard(ieee)
+            wanted[ieee] = t.NWK(device.nwk)
+
+        for ieee, nwk in list(self._denied_return_hops.items()):
+            if wanted.get(ieee) != nwk:
+                await ezsp.xncp_set_denied_hop(nwk, False)
+                del self._denied_return_hops[ieee]
+                LOGGER.info("Return routes via %s (%s) are accepted again", ieee, nwk)
+
+        for ieee, nwk in wanted.items():
+            if ieee not in self._denied_return_hops:
+                await ezsp.xncp_set_denied_hop(nwk, True)
+                self._denied_return_hops[ieee] = nwk
+                LOGGER.info("Return routes via %s (%s) are not accepted", ieee, nwk)
 
     async def _watch_return_hops(
         self, *, provoke_delay: float = 90.0, period: float = 60.0
@@ -330,6 +392,9 @@ class ControllerApplication(zigpy.application.ControllerApplication):
         ezsp = self._ezsp
         bellows_config = self.config[CONF_BELLOWS_CONFIG]
         return_hops = bellows_config[CONF_RETURN_HOPS]
+
+        if FirmwareFeatures.RETURN_HOP_FILTER not in ezsp._xncp_features:
+            return_hops = {}
 
         if bellows_config[CONF_RETURN_HOPS_PROVOKE]:
             await asyncio.sleep(provoke_delay)
@@ -348,8 +413,33 @@ class ControllerApplication(zigpy.application.ControllerApplication):
                 )
 
         last: dict[int, tuple[int, int]] = {}
+        last_denied: dict[t.EUI64, int] = {}
 
         while True:
+            try:
+                # Follows network address changes of blacklisted routers
+                await self._sync_denied_return_hops()
+            except Exception:  # noqa: BLE001
+                LOGGER.debug("Could not update the denied return hops", exc_info=True)
+
+            for ieee, nwk in list(self._denied_return_hops.items()):
+                try:
+                    denied = await ezsp.xncp_get_denied_hop(nwk)
+                except Exception:  # noqa: BLE001
+                    LOGGER.debug(
+                        "Could not read the denied return hop %s", nwk, exc_info=True
+                    )
+                    continue
+
+                if int(denied.dropped) != last_denied.get(ieee):
+                    last_denied[ieee] = int(denied.dropped)
+                    LOGGER.debug(
+                        "Denied return hop %s (%s): %d route request copies dropped",
+                        ieee,
+                        nwk,
+                        denied.dropped,
+                    )
+
             for originator in return_hops:
                 try:
                     rsp = await ezsp.xncp_get_return_hop(t.NWK(originator))
@@ -396,10 +486,16 @@ class ControllerApplication(zigpy.application.ControllerApplication):
             ],
         )
 
-        if bellows_config[CONF_RETURN_HOPS]:
+        self._return_hop_blacklist = set(bellows_config[CONF_RETURN_HOP_BLACKLIST])
+        self._denied_return_hops = {}
+
+        if bellows_config[CONF_RETURN_HOPS] or self._return_hop_blacklist:
             # Experimental: must never keep the network from starting
             try:
-                await self._apply_return_hops()
+                if bellows_config[CONF_RETURN_HOPS]:
+                    await self._apply_return_hops()
+                await self._sync_denied_return_hops()
+                self.create_task(self._watch_return_hops(), "watch_return_hops")
             except Exception:  # noqa: BLE001
                 LOGGER.warning("Could not set up the return hops", exc_info=True)
 

@@ -409,3 +409,28 @@ async def test_xncp_return_hop_commands(ezsp_f: EZSP) -> None:
         destination=t.NWK(0x0536), target=t.NWK(0x0000), error_code=0x00
     )
     assert customFrame.mock_calls == [call(bytes.fromhex("030f 00 3605 0000 00"))]
+
+
+async def test_xncp_denied_hop_commands(ezsp_f: EZSP) -> None:
+    """The denied hop commands use the byte layout the firmware parses."""
+    ezsp_f._mock_commands["customFrame"] = customFrame = AsyncMock(
+        return_value=[
+            t.EmberStatus.SUCCESS,
+            xncp.XncpCommand.from_payload(xncp.SetDeniedHopRsp()).serialize(),
+        ]
+    )
+
+    await ezsp_f.xncp_set_denied_hop(t.NWK(0x7F1C), True)
+    await ezsp_f.xncp_set_denied_hop(t.NWK(0x7F1C), False)
+    assert [c.args[0] for c in customFrame.mock_calls] == [
+        # command id, status, hop (little endian), denied
+        bytes.fromhex("040f 00 1c7f 01"),
+        bytes.fromhex("040f 00 1c7f 00"),
+    ]
+
+    customFrame.return_value = [
+        t.EmberStatus.SUCCESS,
+        bytes.fromhex("058f 00 2a01"),
+    ]
+    rsp = await ezsp_f.xncp_get_denied_hop(t.NWK(0x7F1C))
+    assert rsp.dropped == 0x012A

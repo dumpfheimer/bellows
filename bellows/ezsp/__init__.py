@@ -995,6 +995,16 @@ class EZSP:
         """Read a return hop filter and its accepted/dropped counters."""
         return await self.send_xncp_frame(xncp.GetReturnHopReq(originator=originator))
 
+    async def xncp_set_denied_hop(self, hop: t.NWK, denied: bool) -> None:
+        """Never (or again) hear route request copies that `hop` transmitted."""
+        await self.send_xncp_frame(
+            xncp.SetDeniedHopReq(hop=hop, denied=1 if denied else 0)
+        )
+
+    async def xncp_get_denied_hop(self, hop: t.NWK) -> xncp.GetDeniedHopRsp:
+        """Read how many route request copies from a denied hop were dropped."""
+        return await self.send_xncp_frame(xncp.GetDeniedHopReq(hop=hop))
+
     async def xncp_send_route_error(
         self, destination: t.NWK, target: t.NWK, error_code: int
     ) -> None:
