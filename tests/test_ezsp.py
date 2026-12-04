@@ -1375,3 +1375,13 @@ async def test_get_default_adapter_concurrency(
         result = await ezsp_f.get_default_adapter_concurrency()
 
     assert result == expected_concurrency
+
+
+async def test_set_source_routing_without_announcements(ezsp_f):
+    """`mtor_enabled=False` turns the concentrator off."""
+    ezsp_f.setConcentrator = AsyncMock(return_value=(t.EmberStatus.SUCCESS,))
+    ezsp_f.setSourceRouteDiscoveryMode = AsyncMock()
+
+    await ezsp_f.set_source_routing(enabled=True, mtor_enabled=False)
+
+    assert ezsp_f.setConcentrator.mock_calls[0].kwargs["on"] is False

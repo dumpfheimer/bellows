@@ -28,6 +28,9 @@ CONF_MTOR_MIN_INTERVAL = "mtor_min_interval"
 CONF_MTOR_MAX_INTERVAL = "mtor_max_interval"
 CONF_MTOR_ROUTE_ERROR_THRESHOLD = "mtor_route_error_threshold"
 CONF_MTOR_DELIVERY_FAILURE_THRESHOLD = "mtor_delivery_failure_threshold"
+# False: the coordinator never broadcasts a many-to-one route request (it is
+# not a concentrator). Devices then have to find their route to it themselves.
+CONF_MTOR_ENABLED = "mtor_enabled"
 
 # Experimental, needs firmware with the RETURN_HOP_FILTER feature. Maps a
 # device's network address to the neighbour its route requests are accepted
@@ -60,6 +63,7 @@ CONFIG_SCHEMA = CONFIG_SCHEMA.extend(
         vol.Optional(CONF_BELLOWS_CONFIG, default={}): vol.Schema(
             {
                 vol.Optional(CONF_MANUAL_SOURCE_ROUTING, default=True): bool,
+                vol.Optional(CONF_MTOR_ENABLED, default=True): bool,
                 vol.Optional(CONF_MTOR_MIN_INTERVAL, default=10): vol.All(
                     int, vol.Range(min=1, max=65535)
                 ),

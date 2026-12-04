@@ -619,16 +619,18 @@ class EZSP:
         mtor_max_interval: int = MTOR_MAX_INTERVAL,
         mtor_route_error_threshold: int = MTOR_ROUTE_ERROR_THRESHOLD,
         mtor_delivery_failure_threshold: int = MTOR_DELIVERY_FAIL_THRESHOLD,
+        mtor_enabled: bool = True,
     ) -> None:
         """Enable source routing on NCP.
 
         The four `mtor_*` values control when the NCP broadcasts a many-to-one
         route request on its own: at least every `mtor_max_interval` seconds,
         and early (but not within `mtor_min_interval`) after that many route
-        errors or failed deliveries.
+        errors or failed deliveries. With `mtor_enabled` off the NCP is not a
+        concentrator at all and never broadcasts one.
         """
         res = await self.setConcentrator(
-            on=True,
+            on=mtor_enabled,
             concentratorType=t.EmberConcentratorType.HIGH_RAM_CONCENTRATOR,
             minTime=mtor_min_interval,
             maxTime=mtor_max_interval,
@@ -638,7 +640,7 @@ class EZSP:
         )
         LOGGER.debug("Set concentrator type: %s", res)
         if t.sl_Status.from_ember_status(res[0]) != t.sl_Status.OK:
-            LOGGER.warning("Couldn't set concentrator type %s: %s", True, res)
+            LOGGER.warning("Couldn't set concentrator type %s: %s", mtor_enabled, res)
 
         if self._ezsp_version >= 8:
             await self.setSourceRouteDiscoveryMode(

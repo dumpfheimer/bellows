@@ -33,6 +33,7 @@ from bellows.config import (
     CONF_EZSP_POLICIES,
     CONF_MANUAL_SOURCE_ROUTING,
     CONF_MTOR_DELIVERY_FAILURE_THRESHOLD,
+    CONF_MTOR_ENABLED,
     CONF_MTOR_MAX_INTERVAL,
     CONF_MTOR_MIN_INTERVAL,
     CONF_MTOR_ROUTE_ERROR_THRESHOLD,
@@ -484,7 +485,13 @@ class ControllerApplication(zigpy.application.ControllerApplication):
             mtor_delivery_failure_threshold=bellows_config[
                 CONF_MTOR_DELIVERY_FAILURE_THRESHOLD
             ],
+            mtor_enabled=bellows_config[CONF_MTOR_ENABLED],
         )
+        if not bellows_config[CONF_MTOR_ENABLED]:
+            LOGGER.warning(
+                "Many-to-one route requests are switched off: devices have to"
+                " find their own route to the coordinator"
+            )
 
         self._return_hop_blacklist = set(bellows_config[CONF_RETURN_HOP_BLACKLIST])
         self._denied_return_hops = {}
