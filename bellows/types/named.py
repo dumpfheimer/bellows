@@ -1198,6 +1198,10 @@ class EmberZdoConfigurationFlags(basic.bitmap8):
 class EmberConcentratorType(basic.enum16):
     # Type of concentrator.
 
+    # Not a concentrator. This is what the SDK itself passes when it turns the
+    # concentrator off.
+    INACTIVE_CONCENTRATOR = 0xFFFF
+
     # A concentrator with insufficient memory to store source routes for the
     # entire network. Route records are sent to the concentrator prior to every
     # inbound APS unicast.

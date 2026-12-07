@@ -1384,4 +1384,8 @@ async def test_set_source_routing_without_announcements(ezsp_f):
 
     await ezsp_f.set_source_routing(enabled=True, mtor_enabled=False)
 
-    assert ezsp_f.setConcentrator.mock_calls[0].kwargs["on"] is False
+    kwargs = ezsp_f.setConcentrator.mock_calls[0].kwargs
+    assert kwargs["on"] is False
+    assert kwargs["concentratorType"] == t.EmberConcentratorType.INACTIVE_CONCENTRATOR
+    assert kwargs["minTime"] == kwargs["maxTime"] == 0xFFFF
+    assert kwargs["routeErrorThreshold"] == kwargs["deliveryFailureThreshold"] == 0xFF

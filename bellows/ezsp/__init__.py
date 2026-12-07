@@ -629,15 +629,30 @@ class EZSP:
         errors or failed deliveries. With `mtor_enabled` off the NCP is not a
         concentrator at all and never broadcasts one.
         """
-        res = await self.setConcentrator(
-            on=mtor_enabled,
-            concentratorType=t.EmberConcentratorType.HIGH_RAM_CONCENTRATOR,
-            minTime=mtor_min_interval,
-            maxTime=mtor_max_interval,
-            routeErrorThreshold=mtor_route_error_threshold,
-            deliveryFailureThreshold=mtor_delivery_failure_threshold,
-            maxHops=0,
-        )
+        if mtor_enabled:
+            res = await self.setConcentrator(
+                on=True,
+                concentratorType=t.EmberConcentratorType.HIGH_RAM_CONCENTRATOR,
+                minTime=mtor_min_interval,
+                maxTime=mtor_max_interval,
+                routeErrorThreshold=mtor_route_error_threshold,
+                deliveryFailureThreshold=mtor_delivery_failure_threshold,
+                maxHops=0,
+            )
+        else:
+            # `on=False` alone left the announcements running (seen on air,
+            # 2026-12-04): also pass the inactive type, as the SDK does, the
+            # longest possible intervals, and thresholds that a failed send
+            # cannot reach.
+            res = await self.setConcentrator(
+                on=False,
+                concentratorType=t.EmberConcentratorType.INACTIVE_CONCENTRATOR,
+                minTime=0xFFFF,
+                maxTime=0xFFFF,
+                routeErrorThreshold=0xFF,
+                deliveryFailureThreshold=0xFF,
+                maxHops=0,
+            )
         LOGGER.debug("Set concentrator type: %s", res)
         if t.sl_Status.from_ember_status(res[0]) != t.sl_Status.OK:
             LOGGER.warning("Couldn't set concentrator type %s: %s", mtor_enabled, res)
