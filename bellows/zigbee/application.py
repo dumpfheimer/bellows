@@ -1447,7 +1447,10 @@ class ControllerApplication(zigpy.application.ControllerApplication):
             # Forcing route discovery requires retrying
             aps_frame.options |= t.EmberApsOption.APS_OPTION_FORCE_ROUTE_DISCOVERY
             # aps_frame.options |= t.EmberApsOption.APS_OPTION_RETRY
-        else:
+        elif (
+            getattr(zigpy.types.TransmitOptions, "NO_ROUTE_DISCOVERY", None)
+            not in packet.tx_options
+        ):
             aps_frame.options |= t.EmberApsOption.APS_OPTION_ENABLE_ROUTE_DISCOVERY
 
         if zigpy.types.TransmitOptions.APS_Encryption in packet.tx_options:

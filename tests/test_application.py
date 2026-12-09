@@ -1395,6 +1395,17 @@ async def test_send_packet_unicast_extended_timeout_without_acks(app, ieee, pack
     ]
 
 
+async def test_send_packet_unicast_no_route_discovery(app, packet):
+    """zigpy can ask for a send that must not start a route discovery."""
+    await _test_send_packet_unicast(
+        app,
+        packet.replace(
+            tx_options=zigpy.types.TransmitOptions.NO_ROUTE_DISCOVERY,
+        ),
+        options=t.EmberApsOption.APS_OPTION_NONE,
+    )
+
+
 async def test_send_packet_unicast_force_route_discovery(app, packet):
     await _test_send_packet_unicast(
         app,
